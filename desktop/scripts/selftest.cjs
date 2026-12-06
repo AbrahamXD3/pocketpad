@@ -3,7 +3,7 @@ const assert = require('assert')
 const path = require('path')
 const http = require('http')
 const WebSocket = require('ws')
-const { createHubServer, isPrivate, guessModel } = require('../src/server.cjs')
+const { createHubServer, createPinGate, isPrivate, guessModel, STALE_MS } = require('../src/server.cjs')
 const { BTN } = require('../src/protocol.cjs')
 const { parseReport, isPocketPad } = require('../src/bt-bridge.cjs')
 
@@ -18,6 +18,7 @@ const hub = createHubServer({
   staticDir: process.env.STATIC_DIR || path.join(__dirname, '..', '..', 'out'),
   pin: '1234',
   hubName: 'TEST-PC',
+  reconnectMs: 800,
   createPad: (type, onRumble) => {
     const pad = { type, onRumble, destroyed: false, apply: (s) => applied.push({ type, s }), destroy: () => (pad.destroyed = true) }
     pads.push(pad)
@@ -308,6 +309,136 @@ const get = (port, p) => new Promise((res) => http.get(`http://127.0.0.1:${port}
     assert.equal(guessModel('DualSense Wireless Controller').model, 'dualsense')
     assert.equal(guessModel('Pro Controller').model, 'switchpro')
     assert.equal(guessModel('Xbox Wireless Controller').model, 'xbox')
+  })
+
+  // ----- Stabilité : coupures réseau, reconnexion, code PIN -----
+  for (const c of [a, ...others]) c.close()
+  await wait(150)
+  const byName = (n) => hub.players().filter((p) => p.name === n)
+
+  await check('relâche les touches d\'une manette muette (Wi-Fi coupé)', async () => {
+    const c = await client(port)
+    hello(c, { name: 'Muet', id: 'dev-stale' })
+    await c.next('welcome')
+    c.send(JSON.stringify({ t: 's', b: BTN.A, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 1 }))
+    await wait(60)
+    assert.equal(byName('Muet')[0].state.rt, 1)
+    await wait(STALE_MS + 400)
+    const [p] = byName('Muet')
+    assert.equal(p.state.b, 0)
+    assert.equal(p.state.rt, 0)
+    assert.equal(applied.at(-1).s.rt, 0)
+    assert.ok(logs.some((l) => /plus de signal/.test(l)))
+    c.close()
+    await wait(80)
+  })
+
+  await check('garde la place d\'un téléphone coupé et la lui rend', async () => {
+    const c1 = await client(port)
+    hello(c1, { name: 'Bob', id: 'dev-back' })
+    const { slot } = await c1.next('welcome')
+    const made = pads.length
+    c1.send(JSON.stringify({ t: 's', b: BTN.B, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }))
+    await wait(40)
+    c1.terminate()
+    await wait(100)
+    assert.equal(byName('Bob').length, 1)
+    assert.equal(byName('Bob')[0].away, true)
+    assert.equal(byName('Bob')[0].state.b, 0, 'touches relâchées pendant la coupure')
+    const c2 = await client(port)
+    hello(c2, { name: 'Bob', id: 'dev-back' })
+    assert.equal((await c2.next('welcome')).slot, slot)
+    assert.equal(pads.length, made, 'aucune nouvelle manette virtuelle')
+    assert.equal(pads.at(-1).destroyed, false)
+    assert.equal(byName('Bob')[0].away, false)
+    c2.send(JSON.stringify({ t: 's', b: BTN.Y, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }))
+    await wait(40)
+    assert.equal(applied.at(-1).s.b, BTN.Y)
+    c2.close()
+    await wait(80)
+    assert.equal(byName('Bob').length, 0, 'départ volontaire : retrait immédiat')
+  })
+
+  await check('une nouvelle connexion du même téléphone remplace l\'ancienne', async () => {
+    const c1 = await client(port)
+    hello(c1, { name: 'Eve', id: 'dev-swap' })
+    const { slot } = await c1.next('welcome')
+    let closed = false
+    c1.on('close', () => (closed = true))
+    const c2 = await client(port)
+    hello(c2, { name: 'Eve', id: 'dev-swap' })
+    assert.equal((await c2.next('welcome')).slot, slot)
+    await wait(100)
+    assert.equal(closed, true, 'ancienne connexion fermée')
+    assert.equal(byName('Eve').length, 1)
+    assert.equal(byName('Eve')[0].away, false)
+    c2.close()
+    await wait(80)
+  })
+
+  await check('libère la place si le téléphone ne revient pas', async () => {
+    const c = await client(port)
+    hello(c, { name: 'Zoé', id: 'dev-gone' })
+    await c.next('welcome')
+    c.terminate()
+    await wait(100)
+    assert.equal(byName('Zoé').length, 1)
+    await wait(900)
+    assert.equal(byName('Zoé').length, 0)
+    assert.equal(pads.at(-1).destroyed, true)
+  })
+
+  await check('ancien téléphone sans identifiant : retiré tout de suite', async () => {
+    const c = await client(port)
+    hello(c, { name: 'Vieux' })
+    await c.next('welcome')
+    c.terminate()
+    await wait(100)
+    assert.equal(byName('Vieux').length, 0)
+  })
+
+  await check('manettes de la TV gardées pendant une coupure de la TV', async () => {
+    const t1 = await client(port)
+    t1.send(JSON.stringify({ t: 'viewer', v: 1, name: 'Chambre', id: 'tv-1' }))
+    await t1.next('hub')
+    t1.send(JSON.stringify({ t: 'tvpad', i: 0, name: 'Xbox Wireless Controller', b: BTN.A, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }))
+    await wait(50)
+    const p0 = hub.players().find((p) => p.address === 'Chambre')
+    assert.ok(p0)
+    const made = pads.length
+    t1.terminate()
+    await wait(100)
+    assert.equal(hub.players().find((p) => p.id === p0.id).away, true)
+    const t2 = await client(port)
+    t2.send(JSON.stringify({ t: 'viewer', v: 1, name: 'Chambre', id: 'tv-1' }))
+    await t2.next('hub')
+    t2.send(JSON.stringify({ t: 'tvpad', i: 0, name: 'Xbox Wireless Controller', b: BTN.X, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 }))
+    await wait(50)
+    const tvs = hub.players().filter((p) => p.address === 'Chambre')
+    assert.equal(tvs.length, 1)
+    assert.equal(tvs[0].slot, p0.slot)
+    assert.equal(pads.length, made, 'même manette virtuelle')
+    assert.equal(applied.at(-1).s.b, BTN.X)
+    pads.at(-1).onRumble(10, 20)
+    assert.equal((await t2.next('rumble')).l, 10, 'vibrations rebranchées sur la nouvelle connexion')
+    t2.close()
+    await wait(80)
+    assert.equal(hub.players().filter((p) => p.address === 'Chambre').length, 0)
+  })
+
+  await check('code PIN : blocage progressif après 5 essais', () => {
+    let t = 0
+    const gate = createPinGate({ now: () => t })
+    for (let i = 0; i < 4; i++) assert.equal(gate.check('8.8.8.8', '0000', '123456'), 'bad')
+    assert.ok(gate.check('8.8.8.8', '0000', '123456').locked > 0)
+    assert.ok(gate.check('8.8.8.8', '123456', '123456').locked > 0, 'bloquée même avec le bon code')
+    assert.equal(gate.check('9.9.9.9', '123456', '123456'), 'ok', 'les autres adresses ne sont pas touchées')
+    t += 61_000
+    assert.ok(gate.check('8.8.8.8', '1111', '123456').locked >= 119_000, 'blocage doublé')
+    t += 121_000
+    assert.equal(gate.check('8.8.8.8', '123456', '123456'), 'ok')
+    assert.equal(gate.check('8.8.8.8', '0000', '123456'), 'bad', 'compteur remis à zéro')
+    assert.equal(gate.check('1.1.1.1', '', ''), 'bad', 'PIN vide jamais accepté')
   })
 
   streamer.close()

@@ -23,9 +23,15 @@ interface Target {
 }
 
 const KEY = 'pocketpad.tv.v1'
+const PRESET_IDS: StreamPreset[] = ['auto', 'smooth', 'quality', 'eco']
 const loadPrefs = (): { lastHost?: string; preset: StreamPreset } => {
   try {
-    return { preset: 'auto', ...JSON.parse(localStorage.getItem(KEY) || '{}') }
+    // Relu sans confiance : une valeur abîmée reprend sa valeur par défaut
+    const p = JSON.parse(localStorage.getItem(KEY) || '{}') ?? {}
+    return {
+      preset: PRESET_IDS.includes(p.preset) ? p.preset : 'auto',
+      lastHost: typeof p.lastHost === 'string' ? p.lastHost.slice(0, 120) : undefined,
+    }
   } catch {
     return { preset: 'auto' }
   }

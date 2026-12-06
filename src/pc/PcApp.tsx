@@ -291,7 +291,7 @@ function PlayerTile({ p, active, onClick }: { p: HubPlayer; active: boolean; onC
           <span className="block truncate font-display text-sm font-semibold text-white">{p.name}</span>
           <span className="flex items-center gap-1 text-[10px] text-white/70">
             <T.icon className="size-3" /> {T.label}
-            {p.latency != null && ` · ${p.latency} ms`}
+            {p.away ? <span className="text-amber-300"> · reconnexion…</span> : p.latency != null && ` · ${p.latency} ms`}
           </span>
         </span>
         <span className="rounded px-1.5 py-0.5 font-display text-[10px] font-bold text-[#0a0a10]" style={{ background: skin.accent }}>

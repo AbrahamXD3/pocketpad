@@ -210,6 +210,7 @@ export function LayoutEditor({ initial, model, skin, onSave, onCancel }: Props) 
               value={name}
               onChange={(e) => setName(e.target.value.slice(0, 24))}
               aria-label="Nom de la manette"
+              maxLength={32}
               className="w-28 rounded-full bg-transparent px-2 py-1 text-center text-xs font-semibold outline-none focus:bg-black/5"
             />
             <button onClick={() => setPalette(true)} className={cls('flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium', light ? 'bg-black/5' : 'bg-white/10')}>

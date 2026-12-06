@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { PROTOCOL_VERSION, type GameEntry, type HubToViewer, type PadState, type SignalData, type StreamPreset, type StreamStats, type Transport } from '../shared/protocol'
 import { buildWsUrl } from '../shared/ws'
+import { deviceId } from '../shared/deviceId'
+
+/** Sans réponse du PC pendant ce délai, la connexion est considérée comme morte. */
+const PONG_TIMEOUT = 6000
 
 // Liaison de l'application TV avec PocketPad Hub (rôle « viewer ») : bibliothèque de jeux, lancement,
 // signalisation de la diffusion et repli des manettes par WebSocket.
@@ -67,6 +71,14 @@ export class HubLink implements TvLink {
   private pingTimer?: ReturnType<typeof setInterval>
   private sig = new Emitter<[SignalData]>()
   private rumble = new Emitter<[number, number, number]>()
+  private wasConnected = false
+  private lastPong = 0
+
+  constructor() {
+    if (typeof window === 'undefined') return
+    window.addEventListener('online', () => this.retryNow())
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.retryNow())
+  }
 
   getState = () => this.state
   subscribe = (fn: () => void) => {
@@ -84,6 +96,7 @@ export class HubLink implements TvLink {
     this.disconnect()
     this.manual = false
     this.retries = 0
+    this.wasConnected = false
     this.target = { host, name }
     this.open()
   }
@@ -102,31 +115,79 @@ export class HubLink implements TvLink {
     const timeout = setTimeout(() => ws.readyState !== WebSocket.OPEN && ws.close(), 5000)
     ws.onopen = () => {
       clearTimeout(timeout)
-      ws.send(JSON.stringify({ t: 'viewer', v: PROTOCOL_VERSION, name: t.name }))
+      ws.send(JSON.stringify({ t: 'viewer', v: PROTOCOL_VERSION, name: t.name, id: deviceId('tv') }))
     }
-    ws.onmessage = (e) => this.onMessage(JSON.parse(String(e.data)) as HubToViewer)
+    ws.onmessage = (e) => {
+      let m: HubToViewer
+      try {
+        m = JSON.parse(String(e.data))
+      } catch {
+        return
+      }
+      this.onMessage(m)
+    }
     ws.onclose = () => {
       clearTimeout(timeout)
-      clearInterval(this.pingTimer)
-      if (this.ws !== ws) return
-      this.ws = null
-      if (this.manual) return
-      if (this.retries++ < 20) {
-        this.set({ status: 'connecting', error: 'Connexion perdue, nouvelle tentative…' })
-        this.retryTimer = setTimeout(() => this.open(), Math.min(4000, 500 * this.retries))
-      } else this.set({ status: 'error', error: 'PC injoignable. Vérifiez que PocketPad Hub est ouvert.' })
+      this.lost(ws)
+    }
+  }
+
+  /** Connexion fermée, ou muette depuis trop longtemps : nouvel essai (sans limite si on était connecté). */
+  private lost(ws: WebSocket) {
+    clearInterval(this.pingTimer)
+    if (this.ws !== ws) return
+    this.ws = null
+    ws.onopen = ws.onmessage = ws.onclose = null
+    try {
+      ws.close()
+    } catch {
+      /* déjà fermée */
+    }
+    if (this.manual || !this.target) return
+    this.retries++
+    if (this.wasConnected || this.retries <= 20) {
+      this.set({ status: 'connecting', error: this.wasConnected ? 'Connexion perdue, reconnexion…' : 'Connexion perdue, nouvelle tentative…' })
+      clearTimeout(this.retryTimer)
+      const delay = this.wasConnected ? Math.min(5000, 500 * 2 ** Math.min(4, this.retries - 1)) : Math.min(4000, 500 * this.retries)
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined
+        this.open()
+      }, delay)
+    } else this.set({ status: 'error', error: 'PC injoignable. Vérifiez que PocketPad Hub est ouvert.' })
+  }
+
+  /** Réseau revenu ou écran rallumé : on réessaie sans attendre. */
+  private retryNow() {
+    if (this.manual || !this.target) return
+    if (!this.ws) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = undefined
+      if (this.state.status === 'error') this.retries = 0
+      this.open()
+    } else if (this.state.status === 'connected') {
+      this.lastPong = performance.now()
+      this.send({ t: 'ping', ts: performance.now(), lat: this.state.latency })
     }
   }
 
   private onMessage(m: HubToViewer) {
     switch (m.t) {
-      case 'hub':
+      case 'hub': {
+        const first = this.state.status !== 'connected'
         this.retries = 0
+        this.wasConnected = true
         this.set({ status: 'connected', hubName: m.name, streamer: m.streamer, players: m.players, error: undefined })
         this.send({ t: 'games' })
+        if (!first) break
+        this.lastPong = performance.now()
         clearInterval(this.pingTimer)
-        this.pingTimer = setInterval(() => this.send({ t: 'ping', ts: performance.now(), lat: this.state.latency }), 2000)
+        const ws = this.ws
+        this.pingTimer = setInterval(() => {
+          if (ws && performance.now() - this.lastPong > PONG_TIMEOUT) return this.lost(ws)
+          this.send({ t: 'ping', ts: performance.now(), lat: this.state.latency })
+        }, 2000)
         break
+      }
       case 'games':
         this.set({ games: m.list })
         break
@@ -140,6 +201,7 @@ export class HubLink implements TvLink {
         this.set({ streamError: m.msg })
         break
       case 'pong':
+        this.lastPong = performance.now()
         this.set({ latency: Math.max(1, Math.round(performance.now() - m.ts)) })
         break
       case 'rumble':
@@ -160,10 +222,11 @@ export class HubLink implements TvLink {
   disconnect() {
     this.manual = true
     clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
     clearInterval(this.pingTimer)
     const ws = this.ws
     this.ws = null
-    ws?.close()
+    ws?.close(1000)
     this.set({ status: 'idle', hubName: undefined, games: [], players: [], error: undefined, streamError: undefined, stats: undefined })
   }
 

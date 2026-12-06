@@ -33,7 +33,7 @@ let config = { pin: '', customGames: [], btBridge: true }
 const logs = []
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json')
-const newPin = () => String(crypto.randomInt(1000, 10000))
+const newPin = () => String(crypto.randomInt(100000, 1000000))
 
 function loadConfig() {
   try {
@@ -41,7 +41,11 @@ function loadConfig() {
   } catch {
     /* premier lancement */
   }
-  if (!/^\d{4,6}$/.test(config.pin)) config.pin = newPin()
+  // Code à 6 chiffres (les anciens codes à 4 chiffres, trop faciles à deviner, sont remplacés)
+  if (!/^\d{6}$/.test(config.pin)) {
+    if (config.pin) log('Nouveau code PIN à 6 chiffres pour l\'accès depuis Internet')
+    config.pin = newPin()
+  }
   if (!Array.isArray(config.customGames)) config.customGames = []
   saveConfig()
 }

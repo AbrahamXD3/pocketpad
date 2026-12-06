@@ -19,7 +19,7 @@ const TABS: Array<{ id: SheetTab; label: string; icon: typeof Usb }> = [
   { id: 'settings', label: 'Réglages', icon: Settings2 },
 ]
 
-export const APP_VERSION = '1.2.0'
+export const APP_VERSION = '1.2.1'
 
 export function ConnectSheet({ initial, onClose, accent }: { initial: SheetTab; onClose: () => void; accent: string }) {
   const [tab, setTab] = useState<SheetTab>(initial)
@@ -237,12 +237,12 @@ function WifiTab() {
           </div>
         </label>
         {!lan && (
-          <label className="block w-24">
+          <label className="block w-28">
             <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-white/40">PIN</span>
             <input
               value={pin}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="••••"
+              placeholder="••••••"
               inputMode="numeric"
               className="mt-1 w-full rounded-xl border border-white/12 bg-white/5 px-3 py-2.5 text-center font-display text-sm tracking-[0.3em] outline-none placeholder:text-white/25 focus:border-white/40"
             />

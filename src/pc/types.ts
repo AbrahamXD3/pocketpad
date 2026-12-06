@@ -14,6 +14,8 @@ export interface HubPlayer {
   virtual: boolean
   state: PadState
   connectedAt: number
+  /** Connexion coupée : la place et la manette virtuelle sont gardées le temps qu'il revienne */
+  away?: boolean
 }
 
 /** Application PocketPad TV connectée au Hub */

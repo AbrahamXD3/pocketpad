@@ -1,4 +1,4 @@
-// Doit rester aligné sur src/lib/protocol.ts (masques XInput).
+// Doit rester aligné sur src/shared/protocol.ts (masques XInput) : vérifié par tests/protocol-sync.cjs.
 const BTN = {
   DPAD_UP: 0x0001,
   DPAD_DOWN: 0x0002,

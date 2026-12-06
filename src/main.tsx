@@ -1,5 +1,6 @@
 import { StrictMode, Suspense, lazy, type ComponentType } from 'react'
 import ReactDOM from 'react-dom/client'
+import { ErrorBoundary } from './shared/ErrorBoundary'
 import './index.css'
 
 // Trois applications sont compilées depuis ce dépôt :
@@ -33,10 +34,18 @@ function pickApp(): Loader {
 
 const App = lazy(pickApp())
 
+/** Aperçu de l'écran de secours, en développement uniquement : ?crash */
+function Crash(): never {
+  throw new Error('Erreur de test (?crash)')
+}
+const crash = import.meta.env.DEV && q.has('crash')
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Suspense fallback={<div className="h-full bg-[#06070a]" />}>
-      <App />
-    </Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={<div className="h-full bg-[#06070a]" />}>
+        {crash ? <Crash /> : <App />}
+      </Suspense>
+    </ErrorBoundary>
   </StrictMode>,
 )

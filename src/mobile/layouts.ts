@@ -143,6 +143,34 @@ export function newLayout(name = 'Ma manette', widgets = DEFAULT_WIDGETS): Custo
   return { id: `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, widgets: widgets.map((w) => ({ ...w })), updated: Date.now() }
 }
 
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+const finite = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+
+/**
+ * Relit des dispositions enregistrées sans leur faire confiance (données abîmées, ou créées par une
+ * autre version) : touches inconnues ou en double ignorées, positions et tailles ramenées dans les limites.
+ */
+export function sanitizeLayouts(raw: unknown): CustomLayout[] {
+  if (!Array.isArray(raw)) return []
+  const out: CustomLayout[] = []
+  for (const l of raw.slice(0, 50)) {
+    if (!l || typeof l !== 'object') continue
+    const { id, name, widgets, updated } = l as Record<string, unknown>
+    if (typeof id !== 'string' || !id || id === 'photo' || out.some((o) => o.id === id)) continue
+    const seen = new Set<WidgetType>()
+    const list: Widget[] = []
+    for (const w of Array.isArray(widgets) ? widgets : []) {
+      const type = (w as Partial<Widget> | null)?.type as WidgetType | undefined
+      if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(WIDGET_INFO, type) || seen.has(type)) continue
+      const info = WIDGET_INFO[type]
+      seen.add(type)
+      list.push({ type, x: clamp(finite(w.x, 0.5), 0, 1), y: clamp(finite(w.y, 0.5), 0, 1), s: clamp(finite(w.s, info.def), info.min, info.max) })
+    }
+    out.push({ id: id.slice(0, 40), name: typeof name === 'string' && name.trim() ? name.slice(0, 32) : 'Ma manette', widgets: list, updated: finite(updated, 0) })
+  }
+  return out
+}
+
 /** Boîte d'une touche en pixels pour un écran W × H. */
 export function widgetBox(w: Widget, W: number, H: number) {
   const h = w.s * H

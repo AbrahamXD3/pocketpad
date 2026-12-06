@@ -11,6 +11,7 @@ import {
   type ServerMessage,
   type Transport,
 } from '../shared/protocol'
+import { deviceId } from '../shared/deviceId'
 import { getSettings } from './store'
 import { gameRumble, stopRumble } from './haptics'
 import { useSyncExternalStore } from 'react'
@@ -62,7 +63,12 @@ export interface ConnInfo {
 export { buildWsUrl } from '../shared/ws'
 import { buildWsUrl } from '../shared/ws'
 
+/** Essais pour une première connexion (adresse peut-être erronée). Une fois connecté, on insiste sans limite. */
 const MAX_RETRIES = 8
+/** Sans réponse du PC pendant ce délai, la connexion est considérée comme morte (Wi-Fi coupé sans fermeture). */
+const PONG_TIMEOUT = 6000
+/** Renvoi périodique de l'état : le Hub relâche les touches d'une manette muette depuis 1,5 s. */
+const KEEPALIVE_MS = 500
 
 class ConnectionManager {
   private info: ConnInfo = { status: 'idle', transport: null, bt: { supported: null, registered: false, connected: false } }
@@ -79,6 +85,8 @@ class ConnectionManager {
   private state: PadState = neutralState()
   private sent: PadState = neutralState()
   private lastSend = 0
+  private wasConnected = false
+  private lastPong = 0
 
   getInfo = () => this.info
   subscribe = (fn: () => void) => {
@@ -110,6 +118,7 @@ class ConnectionManager {
     }
     this.manualClose = false
     this.retries = 0
+    this.wasConnected = false
     this.target = { url, transport, label: address }
     this.open()
   }
@@ -135,17 +144,56 @@ class ConnectionManager {
     ws.onerror = () => {}
     ws.onclose = () => {
       clearTimeout(timeout)
-      if (this.ws !== ws) return
-      this.ws = null
-      this.stopTimers()
-      if (this.manualClose) return
-      if (this.retries < MAX_RETRIES) {
-        this.retries++
-        this.set({ status: 'connecting', error: 'Connexion perdue, nouvelle tentative…' })
-        this.retryTimer = setTimeout(() => this.open(), Math.min(4000, 600 * this.retries))
-      } else {
-        this.set({ status: 'error', error: 'PC injoignable. Vérifiez que PocketPad Hub est ouvert.' })
-      }
+      this.lost(ws)
+    }
+  }
+
+  /** Connexion fermée, ou muette depuis trop longtemps : nouvelle tentative. */
+  private lost(ws: WebSocket) {
+    if (this.ws !== ws) return
+    this.ws = null
+    ws.onopen = ws.onmessage = ws.onclose = null
+    try {
+      ws.close()
+    } catch {
+      /* déjà fermée */
+    }
+    this.stopTimers()
+    if (this.manualClose || !this.target) return
+    this.retries++
+    if (this.wasConnected) {
+      // Coupure en cours de partie : le Hub garde la place 20 s, on réessaie vite puis toutes les 5 s
+      this.set({ status: 'connecting', error: 'Connexion perdue, reconnexion…' })
+      this.schedule(Math.min(5000, 500 * 2 ** Math.min(4, this.retries - 1)))
+    } else if (this.retries <= MAX_RETRIES) {
+      this.set({ status: 'connecting', error: 'Connexion perdue, nouvelle tentative…' })
+      this.schedule(Math.min(4000, 600 * this.retries))
+    } else {
+      this.set({ status: 'error', error: 'PC injoignable. Vérifiez que PocketPad Hub est ouvert.' })
+    }
+  }
+
+  private schedule(ms: number) {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      this.open()
+    }, ms)
+  }
+
+  /** Réseau revenu ou application de nouveau au premier plan : on réessaie sans attendre. */
+  retryNow() {
+    if (this.manualClose || !this.target) return
+    if (!this.ws) {
+      // En attente d'un nouvel essai, ou PC déclaré injoignable : on retente tout de suite
+      clearTimeout(this.retryTimer)
+      this.retryTimer = undefined
+      if (this.info.status === 'error') this.retries = 0
+      this.open()
+    } else if (this.ws && this.info.status === 'connected') {
+      // Minuteries peut-être suspendues en arrière-plan : on laisse au PC le temps de répondre
+      this.lastPong = performance.now()
+      this.sendRaw({ t: 'ping', ts: performance.now(), lat: this.info.latency })
     }
   }
 
@@ -165,6 +213,7 @@ class ConnectionManager {
       out: s.output === 'auto' ? model.out : s.output,
       via: this.target?.transport ?? 'wifi',
       pin: s.pin || undefined,
+      id: deviceId('pad'),
     })
   }
 
@@ -183,11 +232,14 @@ class ConnectionManager {
     switch (msg.t) {
       case 'welcome':
         this.retries = 0
+        this.wasConnected = true
+        this.lastPong = performance.now()
         this.set({ status: 'connected', slot: msg.slot, driver: msg.driver, hub: msg.hub, error: undefined })
         this.startTimers()
         this.sendState(true)
         break
       case 'pong':
+        this.lastPong = performance.now()
         this.set({ latency: Math.max(1, Math.round(performance.now() - msg.ts)) })
         break
       case 'rumble':
@@ -213,11 +265,15 @@ class ConnectionManager {
 
   private startTimers() {
     this.stopTimers()
-    const ping = () => this.sendRaw({ t: 'ping', ts: performance.now(), lat: this.info.latency })
+    const ws = this.ws
+    const ping = () => {
+      if (ws && performance.now() - this.lastPong > PONG_TIMEOUT) return this.lost(ws)
+      this.sendRaw({ t: 'ping', ts: performance.now(), lat: this.info.latency })
+    }
     ping()
     this.pingTimer = setInterval(ping, 2000)
     // Renvoi périodique de l'état : le PC détecte ainsi une manette figée.
-    this.keepTimer = setInterval(() => this.sendState(true), 1000)
+    this.keepTimer = setInterval(() => this.sendState(true), KEEPALIVE_MS)
   }
 
   private stopTimers() {
@@ -225,6 +281,7 @@ class ConnectionManager {
     clearInterval(this.keepTimer)
     clearTimeout(this.flushTimer)
     clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
     stopRumble()
   }
 
@@ -303,7 +360,7 @@ class ConnectionManager {
     this.stopTimers()
     const ws = this.ws
     this.ws = null
-    ws?.close()
+    ws?.close(1000)
   }
 
   disconnect() {
@@ -315,5 +372,10 @@ class ConnectionManager {
 }
 
 export const connection = new ConnectionManager()
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => connection.retryNow())
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && connection.retryNow())
+}
 
 export const useConnection = () => useSyncExternalStore(connection.subscribe, connection.getInfo)

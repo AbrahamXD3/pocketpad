@@ -31,6 +31,44 @@ const OUTPUTS = new Set(['x360', 'ds4'])
 const PRESETS = new Set(['auto', 'smooth', 'quality', 'eco'])
 const clean = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, '').slice(0, max)
 
+/** Sans nouvelles d'une manette pendant ce délai, ses touches sont relâchées (Wi-Fi coupé en pleine action). */
+const STALE_MS = 1500
+/** Une manette dont la connexion tombe garde sa place (et sa manette virtuelle) pendant ce délai. */
+const RECONNECT_MS = 20000
+/** Fermetures volontaires : la manette est retirée tout de suite. Les autres (1006…) sont des coupures. */
+const CLEAN_CLOSE = new Set([1000, 1001, 1005])
+
+const isNeutral = (s) => !s.b && !s.lx && !s.ly && !s.rx && !s.ry && !s.lt && !s.rt
+
+/**
+ * Limite les essais de code PIN depuis Internet : après 5 échecs, l'adresse est bloquée 1 min,
+ * puis 2, 4, 8, 16 min à chaque nouvel échec. Un bon code remet le compteur à zéro.
+ */
+function createPinGate({ maxTries = 5, baseMs = 60_000, now = Date.now } = {}) {
+  const tries = new Map()
+  return {
+    /** 'ok', 'bad' ou { locked: ms restantes } */
+    check(addr, given, expected) {
+      const t = now()
+      let f = tries.get(addr)
+      if (f && t - f.last > 15 * 60_000 && f.until < t) f = null
+      if (f && f.until > t) return { locked: f.until - t }
+      if (String(given ?? '') === String(expected) && expected) {
+        tries.delete(addr)
+        return 'ok'
+      }
+      f = f ?? { n: 0, until: 0, last: 0 }
+      f.n++
+      f.last = t
+      if (f.n >= maxTries) f.until = t + baseMs * 2 ** Math.min(4, f.n - maxTries)
+      tries.delete(addr)
+      tries.set(addr, f)
+      if (tries.size > 1000) tries.delete(tries.keys().next().value)
+      return f.until > t ? { locked: f.until - t } : 'bad'
+    },
+  }
+}
+
 /** Modèle affiché pour une manette physique branchée sur la TV, d'après son nom. */
 function guessModel(name) {
   if (/xbox|x-?input|microsoft/i.test(name)) return { model: 'xbox', skin: 'xb-carbon' }
@@ -50,6 +88,7 @@ function guessModel(name) {
  *   onChange: (inputOnly?: boolean) => void,
  *   games?: { list(): Promise<any[]>, launch(id: string): Promise<{ ok: boolean, msg?: string }> },
  *   ensureStreamer?: () => void,
+ *   reconnectMs?: number,
  *   input?: { available(): boolean, move(dx:number, dy:number): void, button(w:string, d:boolean): void, wheel(dy:number, dx?:number): void, key(vk:number, d:boolean): void, VK: Record<string, number> },
  * }} opts
  */
@@ -59,6 +98,7 @@ function createHubServer(opts) {
   let streamer = null
   let pin = opts.pin
   let port = 0
+  const pinGate = createPinGate()
 
   const server = http.createServer((req, res) => serveStatic(req, res))
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
@@ -179,6 +219,7 @@ function createHubServer(opts) {
 
   function removePlayer(p, reason) {
     if (!p || !players.has(p.id)) return
+    clearTimeout(p.parkTimer)
     p.pad?.destroy()
     players.delete(p.id)
     if (reason) opts.log(reason)
@@ -188,9 +229,55 @@ function createHubServer(opts) {
   function applyState(p, raw) {
     p.state = sanitizeState(raw)
     p.lastInput = Date.now()
+    p.staleWarned = false
     p.pad?.apply(p.state)
     opts.onChange(true)
   }
+
+  function releaseAll(p) {
+    if (isNeutral(p.state)) return
+    p.state = neutralState()
+    p.pad?.apply(p.state)
+  }
+
+  /**
+   * Connexion coupée sans au revoir : la manette virtuelle reste branchée (touches relâchées)
+   * pour que le jeu ne la voie pas disparaître. L'appareil qui revient avec la même clé la récupère.
+   */
+  function park(p, key, reason) {
+    p.ws = null
+    p.away = true
+    p.parkKey = key
+    p.notify = () => {}
+    releaseAll(p)
+    clearTimeout(p.parkTimer)
+    p.parkTimer = setTimeout(() => removePlayer(p, reason), opts.reconnectMs ?? RECONNECT_MS)
+    opts.onChange()
+  }
+
+  function unpark(p) {
+    clearTimeout(p.parkTimer)
+    p.parkTimer = undefined
+    p.away = false
+    p.parkKey = undefined
+  }
+
+  const parkedFor = (key) => [...players.values()].filter((p) => p.parkKey === key)
+
+  // Remise au neutre des manettes muettes. Le téléphone et la TV renvoient leur état en continu ;
+  // le relais Bluetooth, lui, n'envoie que les changements et n'est donc pas concerné.
+  const watchdog = setInterval(() => {
+    const t = Date.now()
+    for (const p of players.values()) {
+      if (p.away || p.transport === 'bluetooth' || !p.lastInput || t - p.lastInput < STALE_MS || isNeutral(p.state)) continue
+      releaseAll(p)
+      if (p.ws && !p.staleWarned) {
+        p.staleWarned = true
+        opts.log(`${p.name} : plus de signal, touches relâchées`, 'warn')
+      }
+      opts.onChange(true)
+    }
+  }, 250)
 
   // ----- Manettes de la TV -----------------------------------------------------
 
@@ -313,6 +400,22 @@ function createHubServer(opts) {
     send(streamer, { t: 'watch', viewer: v.id, name: v.name, preset: v.preset, mode: v.mode })
   }
 
+  /** Vérifie le PIN d'une connexion venue d'Internet ; refuse et ferme sinon. */
+  function pinAllowed(ws, addr, given) {
+    const r = pinGate.check(addr, given, pin)
+    if (r === 'ok') return true
+    if (r === 'bad') {
+      opts.log(`Connexion refusée depuis ${addr} (PIN incorrect)`, 'warn')
+      send(ws, { t: 'error', code: 'pin', msg: 'Code PIN incorrect' })
+    } else {
+      const min = Math.ceil(r.locked / 60_000)
+      opts.log(`Trop d'essais de PIN depuis ${addr} : bloquée ${min} min`, 'warn')
+      send(ws, { t: 'error', code: 'locked', msg: `Trop d'essais de code PIN. Réessayez dans ${min} min.` })
+    }
+    ws.close()
+    return false
+  }
+
   function handleSocket(ws, req) {
     const addr = normalizeAddr(req.socket.remoteAddress)
     const local = isLoopback(addr)
@@ -352,17 +455,29 @@ function createHubServer(opts) {
           return ws.close()
         }
         // L'accès depuis Internet exige le code PIN
-        if (!lan && String(msg.pin ?? '') !== pin) {
-          opts.log(`Connexion refusée depuis ${addr} (PIN incorrect)`, 'warn')
-          send(ws, { t: 'error', code: 'pin', msg: 'Code PIN incorrect' })
-          return ws.close()
-        }
+        if (!lan && !role && !pinAllowed(ws, addr, msg.pin)) return
         role = 'pad'
         const out = OUTPUTS.has(msg.out) ? msg.out : 'x360'
         const profile = { name: clean(msg.name, 20) || 'Joueur', model: clean(msg.model, 24), skin: clean(msg.skin, 32) }
+        const deviceId = clean(msg.id, 64)
+        const via = msg.via === 'browser' ? 'browser' : null
+        const transport = via ?? (local ? 'usb' : lan ? 'wifi' : 'internet')
+        // Le même téléphone qui revient (coupure, changement de réseau) reprend sa place et sa manette virtuelle
+        const back = !player && deviceId ? [...players.values()].find((x) => x.deviceId === deviceId && x.transport !== 'tv' && x.transport !== 'bluetooth') : null
+        if (back) {
+          const old = back.ws
+          unpark(back)
+          back.ws = ws
+          back.notify = (m) => send(ws, m)
+          back.transport = transport
+          back.address = local && !via ? 'USB' : addr
+          releaseAll(back)
+          player = back
+          if (old && old !== ws) old.terminate()
+          opts.log(`${profile.name} est de retour (P${back.slot})`, 'success')
+        }
         if (!player) {
-          const via = msg.via === 'browser' ? 'browser' : null
-          player = addPlayer({ ws, ...profile, out, transport: via ?? (local ? 'usb' : lan ? 'wifi' : 'internet'), address: local && !via ? 'USB' : addr, notify: (m) => send(ws, m) })
+          player = addPlayer({ ws, deviceId, ...profile, out, transport, address: local && !via ? 'USB' : addr, notify: (m) => send(ws, m) })
           if (!player) {
             send(ws, { t: 'error', code: 'full', msg: 'Le Hub a déjà 4 manettes.' })
             return ws.close()
@@ -388,14 +503,21 @@ function createHubServer(opts) {
             send(ws, { t: 'error', code: 'version', msg: 'Version incompatible : mettez à jour PocketPad TV.' })
             return ws.close()
           }
-          if (!lan && String(msg.pin ?? '') !== pin) {
-            send(ws, { t: 'error', code: 'pin', msg: 'Code PIN incorrect' })
-            return ws.close()
-          }
+          if (!lan && !pinAllowed(ws, addr, msg.pin)) return
           role = 'viewer'
-          viewer = { id: crypto.randomUUID(), ws, name: clean(msg.name, 32) || 'TV', address: addr, watching: false, mode: 'game', preset: 'auto', stats: null, latency: null, connectedAt: Date.now(), mouse: null, mousePad: 0, mouseButtons: 0, mouseLt: false, acc: { x: 0, y: 0, w: 0, h: 0 } }
+          viewer = { id: crypto.randomUUID(), deviceId: clean(msg.id, 64), ws, name: clean(msg.name, 32) || 'TV', address: addr, watching: false, mode: 'game', preset: 'auto', stats: null, latency: null, connectedAt: Date.now(), mouse: null, mousePad: 0, mouseButtons: 0, mouseLt: false, acc: { x: 0, y: 0, w: 0, h: 0 } }
           viewers.set(viewer.id, viewer)
           opts.log(`${viewer.name} connectée`, 'success')
+          // Manettes de cette TV gardées pendant une coupure : elles reprennent leur place
+          if (viewer.deviceId) {
+            for (const p of parkedFor(`tv:${viewer.deviceId}`)) {
+              unpark(p)
+              const v = viewer
+              p.viewerId = v.id
+              p.address = v.name
+              p.notify = (m) => send(v.ws, { ...m, i: p.padIndex })
+            }
+          }
           send(ws, { t: 'hub', name: opts.hubName, streamer: !!(streamer || opts.ensureStreamer), players: viewerSummary() })
           opts.onChange()
           return
@@ -487,14 +609,24 @@ function createHubServer(opts) {
       }
     })
 
-    ws.on('close', () => {
+    ws.on('close', (code) => {
+      const clean = CLEAN_CLOSE.has(code)
       if (role === 'pad' && player) {
-        removePlayer(player, `${player.name} a quitté la partie`)
+        // Remplacée par une nouvelle connexion du même téléphone : rien à faire
+        if (player.ws === ws) {
+          if (!clean && player.deviceId && !player.kicked) park(player, `pad:${player.deviceId}`, `${player.name} : connexion perdue`)
+          else removePlayer(player, `${player.name} a quitté la partie`)
+        }
         player = null
         broadcastHub()
       } else if (role === 'viewer' && viewer) {
         releaseMouse(viewer)
-        dropTvPads(viewer)
+        if (!clean && viewer.deviceId) {
+          for (const p of [...players.values()]) if (p.viewerId === viewer.id) {
+            p.viewerId = null
+            park(p, `tv:${viewer.deviceId}`, `${p.name} (TV) débranchée`)
+          }
+        } else dropTvPads(viewer)
         if (viewer.watching) send(streamer, { t: 'left', viewer: viewer.id })
         viewers.delete(viewer.id)
         opts.log(`${viewer.name} déconnectée`)
@@ -547,7 +679,11 @@ function createHubServer(opts) {
     stop() {
       clearInterval(heartbeat)
       clearInterval(mouseTimer)
-      for (const p of players.values()) p.pad?.destroy()
+      clearInterval(watchdog)
+      for (const p of players.values()) {
+        clearTimeout(p.parkTimer)
+        p.pad?.destroy()
+      }
       for (const ws of wss.clients) ws.terminate()
       server.close()
     },
@@ -570,6 +706,7 @@ function createHubServer(opts) {
           virtual: !!p.pad,
           state: p.state,
           connectedAt: p.connectedAt,
+          away: !!p.away,
         }))
     },
     viewers() {
@@ -601,6 +738,7 @@ function createHubServer(opts) {
     kick(id) {
       const p = players.get(id)
       if (!p) return
+      p.kicked = true
       if (p.ws) {
         send(p.ws, { t: 'error', code: 'kicked', msg: 'Déconnecté depuis le PC' })
         p.ws.close()
@@ -634,4 +772,4 @@ function createHubServer(opts) {
   }
 }
 
-module.exports = { createHubServer, isPrivate, guessModel }
+module.exports = { createHubServer, createPinGate, isPrivate, guessModel, STALE_MS, RECONNECT_MS }

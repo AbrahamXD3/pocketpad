@@ -49,7 +49,8 @@ export function sameState(a: PadState, b: PadState) {
 const r3 = (v: number) => Math.round(v * 1000) / 1000
 
 export type ClientMessage =
-  | { t: 'hello'; v: number; name: string; model: string; skin: string; out: OutputType; via: Transport; pin?: string }
+  /** `id` : identifiant durable de l'appareil, pour retrouver sa place après une coupure */
+  | { t: 'hello'; v: number; name: string; model: string; skin: string; out: OutputType; via: Transport; pin?: string; id?: string }
   | ({ t: 's' } & PadState)
   | { t: 'ping'; ts: number; lat?: number }
 
@@ -59,7 +60,7 @@ export type ServerMessage =
   /** Moteurs de vibration demandés par le jeu (0..255) */
   | { t: 'rumble'; l: number; s: number }
   | { t: 'out'; out: OutputType }
-  | { t: 'error'; code: 'pin' | 'full' | 'version' | 'kicked'; msg: string }
+  | { t: 'error'; code: 'pin' | 'locked' | 'full' | 'version' | 'kicked'; msg: string }
 
 // --- Bibliothèque de jeux et diffusion vers la TV -----------------------------
 
@@ -94,7 +95,7 @@ export interface StreamStats {
 
 /** Messages de l'application TV (rôle « viewer ») vers le Hub. */
 export type ViewerMessage =
-  | { t: 'viewer'; v: number; name: string; pin?: string }
+  | { t: 'viewer'; v: number; name: string; pin?: string; id?: string }
   | { t: 'games' }
   | { t: 'launch'; id: string }
   | { t: 'watch'; preset: StreamPreset; mode: 'desktop' | 'game' }
@@ -118,7 +119,7 @@ export type HubToViewer =
   /** Vibration demandée par le jeu pour la manette n°i de la TV */
   | { t: 'rumble'; i: number; l: number; s: number }
   | { t: 'pong'; ts: number }
-  | { t: 'error'; code: 'pin' | 'version' | 'full'; msg: string }
+  | { t: 'error'; code: 'pin' | 'locked' | 'version' | 'full'; msg: string }
 
 export const stateMessage = (s: PadState): ClientMessage => ({
   t: 's',

@@ -1,4 +1,4 @@
-## PocketPad 1.2 — créez votre manette
+## PocketPad 1.2.1 — plus stable
 
 | Fichier | Pour |
 | --- | --- |
@@ -14,6 +14,15 @@
 3. TV : installez `PocketPad-TV.apk`, choisissez le PC, puis **Bureau** ou un jeu : l'écran du PC s'affiche en direct.
 
 Chaque manette (téléphone, TV, Bluetooth) apparaît dans Windows comme une vraie **manette Xbox 360** : GTA V, Forza, EA FC, Elden Ring et tous les jeux qui acceptent une manette la reconnaissent.
+
+## Stabilité (1.2.1)
+
+- **Plus de touche bloquée** : si le Wi-Fi coupe en pleine action, le PC relâche les touches et les sticks en 1,5 s (au lieu de 10 s).
+- **Une coupure ne débranche plus la manette** : le PC garde sa place pendant 20 s, et le téléphone ou la TV qui revient la retrouve sans que le jeu voie la manette disparaître.
+- **Reconnexion automatique** : en cours de partie, le téléphone et la TV réessaient sans limite, et tout de suite quand le réseau revient ou quand l'application repasse au premier plan. Une connexion muette est repérée en 6 s.
+- **Code PIN à 6 chiffres** pour l'accès depuis Internet, avec blocage progressif après 5 erreurs. Le code à 4 chiffres d'une version précédente est remplacé automatiquement : relisez-le dans le Hub.
+- **Plus d'écran blanc** : des réglages abîmés sont corrigés au démarrage, et une erreur d'affichage propose Recharger, Revenir à la manette d'origine ou Réinitialiser.
+- Tests automatiques étendus à chaque compilation : coupures réseau, reconnexion, code PIN, protocole, et parcours complets dans Chrome (touches, éditeur).
 
 ## Nouveautés de la 1.2
 

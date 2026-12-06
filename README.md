@@ -147,13 +147,18 @@ cd android && ./gradlew assembleDebug   # app-phone-debug.apk et app-tv-debug.ap
 mkdir -p desktop/app && cp -r out/mobile out/pc desktop/app/
 cd desktop && npm install
 npm start                 # lance PocketPad Hub
-npm run selftest          # auto-test : manettes, TV, signalisation, souris, Bluetooth
+npm run selftest          # auto-test : manettes, TV, signalisation, souris, Bluetooth, coupures réseau
 npm run dist:win          # installateur Windows
+
+# Tous les tests (après pnpm build:apps), lancés aussi par GitHub Actions à chaque envoi
+pnpm test                 # auto-test du Hub, cohérence du protocole, bout en bout dans Chrome
 ```
+
+Les tests de bout en bout (`tests/e2e/`) pilotent un vrai Chrome tactile face au vrai serveur du Hub : touches, sticks et gâchettes transmis au PC, éditeur de disposition, réglages abîmés et reconnexion après un redémarrage du Hub. `CHROME_BIN` permet de choisir le navigateur.
 
 ## Sécurité
 
-- Aucun identifiant n'est stocké dans le dépôt. Les connexions venant d'Internet exigent le code PIN du Hub.
+- Aucun identifiant n'est stocké dans le dépôt. Les connexions venant d'Internet exigent le code PIN du Hub (6 chiffres). Après 5 erreurs, l'adresse est bloquée 1 minute, puis 2, 4, 8 et 16 minutes.
 - Le diffuseur n'accepte que les connexions locales au PC ; la vidéo ne transite jamais par un serveur tiers.
 
 Les noms de manettes et de jeux sont cités à titre descriptif. PocketPad n'est affilié à aucun constructeur ni éditeur.

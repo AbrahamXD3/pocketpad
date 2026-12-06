@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { CONTROLLERS } from '../shared/catalog'
 import type { OutputType } from '../shared/protocol'
-import { newLayout, type CustomLayout } from './layouts'
+import { newLayout, sanitizeLayouts, type CustomLayout } from './layouts'
 
 export interface Settings {
   modelId: string
@@ -42,18 +42,44 @@ const defaults: Settings = {
   layoutId: 'photo',
 }
 
+const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d)
+const level = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d)
+const text = (v: unknown, d: string, max: number) => (typeof v === 'string' ? v.slice(0, max) : d)
+
+/**
+ * Réglages relus champ par champ : une valeur abîmée ou inconnue reprend sa valeur par défaut
+ * au lieu de bloquer l'application.
+ */
+export function sanitizeSettings(raw: unknown): Settings {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults
+  const p = raw as Record<string, unknown>
+  const model = CONTROLLERS.find((m) => m.id === p.modelId) ?? CONTROLLERS[0]
+  const savedSkins = p.skins && typeof p.skins === 'object' ? (p.skins as Record<string, unknown>) : {}
+  const skins = Object.fromEntries(CONTROLLERS.map((m) => [m.id, m.skins.find((k) => k.id === savedSkins[m.id])?.id ?? defaults.skins[m.id]]))
+  // Ancien réglage unique « haptics » (versions 1.0.x)
+  const oldHaptics = p.haptics === false ? false : undefined
+  const layouts = sanitizeLayouts(p.layouts)
+  return {
+    modelId: model.id,
+    skins,
+    playerName: text(p.playerName, defaults.playerName, 20),
+    vibeTouch: bool(p.vibeTouch, oldHaptics ?? defaults.vibeTouch),
+    vibeTouchLevel: level(p.vibeTouchLevel, defaults.vibeTouchLevel),
+    vibeGame: bool(p.vibeGame, oldHaptics ?? defaults.vibeGame),
+    vibeGameLevel: level(p.vibeGameLevel, defaults.vibeGameLevel),
+    output: p.output === 'x360' || p.output === 'ds4' ? p.output : 'auto',
+    recentHosts: Array.isArray(p.recentHosts) ? p.recentHosts.filter((h): h is string => typeof h === 'string').map((h) => h.slice(0, 120)).slice(0, 5) : [],
+    lastHost: text(p.lastHost, '', 120),
+    pin: typeof p.pin === 'string' ? p.pin.replace(/\D/g, '').slice(0, 6) : '',
+    layouts,
+    layoutId: layouts.some((l) => l.id === p.layoutId) ? (p.layoutId as string) : 'photo',
+  }
+}
+
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY)
-    if (!raw) return defaults
-    const parsed = JSON.parse(raw) as Partial<Settings> & { haptics?: boolean }
-    // Ancien réglage unique « haptics » (versions 1.0.x)
-    if (parsed.haptics === false) {
-      parsed.vibeTouch ??= false
-      parsed.vibeGame ??= false
-    }
-    delete parsed.haptics
-    return { ...defaults, ...parsed, skins: { ...defaults.skins, ...parsed.skins } }
+    return raw ? sanitizeSettings(JSON.parse(raw)) : defaults
   } catch {
     return defaults
   }

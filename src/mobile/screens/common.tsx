@@ -51,7 +51,8 @@ export function Logo() {
 
 export function statusText(conn: ConnInfo) {
   if (conn.status === 'connected') return `${TRANSPORT_LABEL[conn.transport ?? 'wifi']}${conn.latency ? ` · ${conn.latency} ms` : ''}`
-  if (conn.status === 'connecting') return 'Connexion…'
+  // Un message d'erreur pendant la connexion signale une coupure en cours de rattrapage
+  if (conn.status === 'connecting') return conn.error ? 'Reconnexion…' : 'Connexion…'
   if (conn.status === 'error') return 'Échec'
   return 'Non connecté'
 }

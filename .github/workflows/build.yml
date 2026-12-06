@@ -30,11 +30,13 @@ jobs:
         run: pnpm exec tsc --noEmit
       - name: Compilation des applications (téléphone + TV, logiciel PC)
         run: pnpm build:apps
-      - name: Auto-test du serveur du Hub (manettes, TV, diffusion)
+      - name: Auto-test du serveur du Hub (manettes, TV, diffusion, coupures réseau, PIN)
         working-directory: desktop
-        run: |
-          mkdir -p "$RUNNER_TEMP/ws" && (cd "$RUNNER_TEMP/ws" && npm init -y > /dev/null && npm install --no-audit --no-fund ws@8 > /dev/null)
-          NODE_PATH="$RUNNER_TEMP/ws/node_modules" node scripts/selftest.cjs
+        run: node scripts/selftest.cjs
+      - name: Cohérence du protocole (applications ↔ Hub)
+        run: node tests/protocol-sync.cjs
+      - name: Tests de bout en bout (téléphone, éditeur, reconnexion) dans Chrome
+        run: node tests/e2e/run.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: apps
