@@ -12,14 +12,14 @@
 
 ## Téléchargement
 
-**[Dernière version](https://github.com/Trdgi4djyds/pocketpad/releases/latest)**, compilée automatiquement par GitHub Actions.
+**[Dernière version](https://github.com/AbrahamXD3/pocketpad/releases/latest)**, compilée automatiquement par GitHub Actions.
 
 | Fichier | À installer sur |
 | --- | --- |
-| [`PocketPad-Android.apk`](https://github.com/Trdgi4djyds/pocketpad/releases/latest/download/PocketPad-Android.apk) | le téléphone (Android 7+, Bluetooth : Android 9+) |
-| [`PocketPad-TV.apk`](https://github.com/Trdgi4djyds/pocketpad/releases/latest/download/PocketPad-TV.apk) | la TV (Android TV, Google TV, Chromecast avec Google TV, Shield…) |
-| [`PocketPad-Hub-Setup.exe`](https://github.com/Trdgi4djyds/pocketpad/releases/latest/download/PocketPad-Hub-Setup.exe) | le PC Windows 10/11 : installateur (pilote ViGEmBus et pare-feu inclus) |
-| [`PocketPad-Hub-Portable.exe`](https://github.com/Trdgi4djyds/pocketpad/releases/latest/download/PocketPad-Hub-Portable.exe) | le PC Windows : version portable |
+| [`PocketPad-Android.apk`](https://github.com/AbrahamXD3/pocketpad/releases/latest/download/PocketPad-Android.apk) | le téléphone (Android 7+, Bluetooth : Android 9+) |
+| [`PocketPad-TV.apk`](https://github.com/AbrahamXD3/pocketpad/releases/latest/download/PocketPad-TV.apk) | la TV (Android TV, Google TV, Chromecast avec Google TV, Shield…) |
+| [`PocketPad-Hub-Setup.exe`](https://github.com/AbrahamXD3/pocketpad/releases/latest/download/PocketPad-Hub-Setup.exe) | le PC Windows 10/11 : installateur (pilote ViGEmBus et pare-feu inclus) |
+| [`PocketPad-Hub-Portable.exe`](https://github.com/AbrahamXD3/pocketpad/releases/latest/download/PocketPad-Hub-Portable.exe) | le PC Windows : version portable |
 
 ## Démarrage rapide
 

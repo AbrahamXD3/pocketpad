@@ -6,8 +6,8 @@ Diffusion de l'écran et du son du PC vers la TV en WebRTC ; manettes de la TV r
 
 ## Dépôt GitHub
 
-- Dépôt public : https://github.com/Trdgi4djyds/pocketpad
-- Téléchargements : https://github.com/Trdgi4djyds/pocketpad/releases/latest
+- Dépôt public : https://github.com/AbrahamXD3/pocketpad
+- Téléchargements : https://github.com/AbrahamXD3/pocketpad/releases/latest
 
 ## Accès GitHub
 

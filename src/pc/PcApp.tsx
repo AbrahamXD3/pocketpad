@@ -10,7 +10,7 @@ import { cls } from '../shared/cls'
 import type { HubApi, HubPlayer, HubSnapshot, HubViewer } from './types'
 import { useHub } from './useHub'
 
-const REPO = 'https://github.com/Trdgi4djyds/pocketpad'
+const REPO = 'https://github.com/AbrahamXD3/pocketpad'
 const TV_APK = `${REPO}/releases/latest/download/PocketPad-TV.apk`
 type Tab = 'players' | 'games' | 'tv' | 'connect'
 const TABS: Array<{ id: Tab; label: string }> = [

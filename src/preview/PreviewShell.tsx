@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Download, Monitor, Smartphone, Tv } from 'lucide-react'
 import { cls } from '../shared/cls'
 
-const RELEASES = 'https://github.com/Trdgi4djyds/pocketpad/releases/latest'
+const RELEASES = 'https://github.com/AbrahamXD3/pocketpad/releases/latest'
 
 type Product = 'mobile' | 'pc' | 'tv'
 
