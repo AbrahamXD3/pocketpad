@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { CONTROLLERS } from '../shared/catalog'
 import type { OutputType } from '../shared/protocol'
+import { newLayout, type CustomLayout } from './layouts'
 
 export interface Settings {
   modelId: string
@@ -17,6 +18,10 @@ export interface Settings {
   recentHosts: string[]
   lastHost: string
   pin: string
+  /** Manettes créées par l'utilisateur (touches placées librement) */
+  layouts: CustomLayout[]
+  /** « photo » = la manette d'origine, sinon l'identifiant d'une disposition personnalisée */
+  layoutId: string
 }
 
 const KEY = 'pocketpad.settings.v1'
@@ -33,6 +38,8 @@ const defaults: Settings = {
   recentHosts: [],
   lastHost: '',
   pin: '',
+  layouts: [],
+  layoutId: 'photo',
 }
 
 function load(): Settings {
@@ -52,10 +59,14 @@ function load(): Settings {
   }
 }
 
-/** Lien direct : ?model=xbox&skin=xb-shock */
+/** Lien direct : ?model=xbox&skin=xb-shock (et ?layout=custom pour la disposition personnalisée) */
 function fromUrl(s: Settings): Settings {
   try {
     const q = new URLSearchParams(location.search)
+    if (q.get('layout') === 'custom') {
+      const layouts = s.layouts.length ? s.layouts : [newLayout()]
+      s = { ...s, layouts, layoutId: layouts[0].id }
+    }
     const model = CONTROLLERS.find((m) => m.id === q.get('model'))
     if (!model) return s
     const skin = model.skins.find((k) => k.id === q.get('skin'))
@@ -84,6 +95,19 @@ export function setSettings(patch: Partial<Settings> | ((s: Settings) => Partial
 export function rememberHost(host: string) {
   setSettings((s) => ({ lastHost: host, recentHosts: [host, ...s.recentHosts.filter((h) => h !== host)].slice(0, 5) }))
 }
+
+/** Enregistre une disposition (nouvelle ou modifiée) et l'active. */
+export function saveLayout(layout: CustomLayout) {
+  const l = { ...layout, updated: Date.now() }
+  setSettings((s) => ({ layouts: s.layouts.some((x) => x.id === l.id) ? s.layouts.map((x) => (x.id === l.id ? l : x)) : [...s.layouts, l], layoutId: l.id }))
+}
+
+export function deleteLayout(id: string) {
+  setSettings((s) => ({ layouts: s.layouts.filter((x) => x.id !== id), layoutId: s.layoutId === id ? 'photo' : s.layoutId }))
+}
+
+/** Disposition personnalisée active, ou null pour la manette d'origine. */
+export const activeLayout = (s: Settings) => s.layouts.find((l) => l.id === s.layoutId) ?? null
 
 const subscribe = (fn: () => void) => {
   listeners.add(fn)

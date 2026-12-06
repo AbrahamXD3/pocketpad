@@ -1,4 +1,4 @@
-## PocketPad 1.1 — trois applications
+## PocketPad 1.2 — créez votre manette
 
 | Fichier | Pour |
 | --- | --- |
@@ -15,7 +15,14 @@
 
 Chaque manette (téléphone, TV, Bluetooth) apparaît dans Windows comme une vraie **manette Xbox 360** : GTA V, Forza, EA FC, Elden Ring et tous les jeux qui acceptent une manette la reconnaissent.
 
-## Nouveautés
+## Nouveautés de la 1.2
+
+- **Créer sa manette** : placez chaque touche où vous voulez sur l'écran du téléphone et à la taille voulue (glisser, pincer, aimantation), puis enregistrez autant de dispositions que vous voulez.
+- Modèles de départ **Classique**, **Course** et **Vide** ; touches supplémentaires L3 / R3 et pavé tactile.
+- Les touches gardent l'aspect de la vraie manette choisie, pour les 6 manettes et leurs 11 coloris.
+- Changement de disposition depuis la vitrine (**Disposition**) ou en jeu (bouton grille du menu).
+
+## Déjà dans la 1.1
 
 - Nouveaux rendus des manettes, propres et vus de face, et sticks analogiques réalistes.
 - Vibrations réglables séparément : touches et jeu (intensité, essai).

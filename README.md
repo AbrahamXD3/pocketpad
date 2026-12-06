@@ -39,6 +39,21 @@
 - **Vibrations réglables** : touches et jeu séparément, avec intensité et bouton d'essai. Les vibrations du jeu (moteurs de la manette) sont rejouées avec leur intensité réelle.
 - **Connexion** : Wi-Fi (PC trouvés automatiquement), câble USB, Internet (code PIN) ou Bluetooth.
 
+### Créer sa manette
+
+| Éditeur | Vos manettes | En jeu |
+| --- | --- | --- |
+| ![Éditeur de disposition](docs/screenshots/13-apk-editeur.jpg) | ![Choix de la disposition](docs/screenshots/14-apk-dispositions.jpg) | ![Manette personnalisée en jeu](docs/screenshots/15-apk-manette-perso.jpg) |
+
+Chaque touche se place où vous voulez sur l'écran, à la taille voulue.
+
+1. Dans la vitrine, touchez **Disposition**, puis **Créer ma manette**.
+2. **Glissez** une touche pour la déplacer. Pour la redimensionner, **pincez à deux doigts**, tirez la poignée ou utilisez **− / +**. Les touches s'aimantent sur l'axe central et sur les autres touches.
+3. **+ Touches** ajoute les touches manquantes (L3/R3, pavé tactile…) ou repart d'un modèle : **Classique**, **Course** (gâchettes sous les pouces) ou **Vide**. **Retirer** enlève la touche sélectionnée.
+4. Donnez-lui un nom, puis **Enregistrer**. Créez autant de manettes que vous voulez : vous pouvez les modifier, les dupliquer ou revenir à la manette d'origine depuis **Disposition**, ou en jeu avec le bouton grille du menu.
+
+Les touches sont tirées de la manette choisie (vrais boutons, vrais sticks, vraies couleurs) et la disposition s'adapte à toutes les tailles d'écran et à toutes les manettes.
+
 ## Le PC : PocketPad Hub
 
 ![PocketPad Hub — manettes](docs/screenshots/06-pc-manettes.jpg)

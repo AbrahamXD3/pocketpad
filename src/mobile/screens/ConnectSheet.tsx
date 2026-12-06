@@ -19,7 +19,7 @@ const TABS: Array<{ id: SheetTab; label: string; icon: typeof Usb }> = [
   { id: 'settings', label: 'Réglages', icon: Settings2 },
 ]
 
-export const APP_VERSION = '1.1.0'
+export const APP_VERSION = '1.2.0'
 
 export function ConnectSheet({ initial, onClose, accent }: { initial: SheetTab; onClose: () => void; accent: string }) {
   const [tab, setTab] = useState<SheetTab>(initial)

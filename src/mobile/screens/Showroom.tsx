@@ -1,8 +1,8 @@
 import { useRef, useState, type PointerEvent } from 'react'
-import { Bluetooth, Play, Settings2, Usb, Wifi } from 'lucide-react'
+import { Bluetooth, ChevronRight, LayoutGrid, Play, Settings2, Usb, Wifi } from 'lucide-react'
 import { CONTROLLERS, getModel, getSkin, type ControllerModel, type Skin } from '../../shared/catalog'
 import { ControllerPhoto } from '../../shared/ControllerPhoto'
-import { setSettings, useSettings } from '../store'
+import { activeLayout, setSettings, useSettings } from '../store'
 import { connection, useConnection } from '../connection'
 import { alpha } from '../../shared/color'
 import { cls } from '../../shared/cls'
@@ -12,6 +12,8 @@ import type { SheetTab } from './ConnectSheet'
 interface Props {
   onPlay: () => void
   onConnect: (tab?: SheetTab) => void
+  /** Choix de la disposition des touches */
+  onLayouts: () => void
 }
 
 const MODES = [
@@ -21,12 +23,13 @@ const MODES = [
 ]
 
 /** Écran d'accueil : la manette en vitrine, le choix du modèle et du coloris, et « Jouer ». */
-export function Showroom({ onPlay, onConnect }: Props) {
+export function Showroom({ onPlay, onConnect, onLayouts }: Props) {
   const settings = useSettings()
   const conn = useConnection()
   const model = getModel(settings.modelId)
   const skin = getSkin(model, settings.skins[model.id])
   const light = skin.tone === 'light'
+  const layout = activeLayout(settings)
   const [tilt, setTilt] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number } | null>(null)
 
@@ -101,6 +104,11 @@ export function Showroom({ onPlay, onConnect }: Props) {
                 </button>
               ))}
             </div>
+            <button onClick={onLayouts} className="mt-3 flex max-w-full items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--glass)] py-1.5 pl-2.5 pr-2 text-[12px] font-medium backdrop-blur-xl transition hover:bg-[var(--glass-strong)] short:mt-2 short:py-1 short:text-[11px]">
+              <LayoutGrid className="size-3.5 shrink-0" />
+              <span className="truncate">{layout ? layout.name : 'Disposition d\'origine'}</span>
+              <ChevronRight className="size-3.5 shrink-0 text-[var(--faint)]" />
+            </button>
             <div className="mt-6 flex items-center gap-2 short:mt-3">
               <button
                 onClick={onPlay}

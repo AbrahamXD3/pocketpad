@@ -7,7 +7,7 @@ export function createDemoHub(): HubApi {
   const now = Date.now()
   const log = (msg: string, level: HubLog['level'] = 'info', ago = 0): HubLog => ({ ts: now - ago, level, msg })
   let snap: HubSnapshot = {
-    version: '1.1.0',
+    version: '1.2.0',
     port: 47800,
     pin: '4821',
     hostname: 'PC-SALON',
